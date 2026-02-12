@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Крестики-Нолики</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --tg-theme-bg-color: #ffffff;
+      --tg-theme-text-color: #000000;
+      --tg-theme-hint-color: #999999;
+      --tg-theme-button-color: #3390ec;
+      --tg-theme-button-text-color: #ffffff;
+      --tg-theme-secondary-bg-color: #f0f0f0;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--tg-theme-bg-color);
+      color: var(--tg-theme-text-color);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      user-select: none;
+    }
+
+    .score-board {
+      display: flex;
+      gap: 32px;
+      margin-bottom: 24px;
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    .score-board span {
+      color: var(--tg-theme-hint-color);
+    }
+
+    .score-x { color: var(--tg-theme-button-color) !important; }
+    .score-o { color: #e85d4a !important; }
+
+    .status {
+      font-size: 20px;
+      font-weight: 600;
+      margin-bottom: 20px;
+      height: 28px;
+      transition: opacity 0.2s;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      width: min(80vw, 320px);
+      height: min(80vw, 320px);
+    }
+
+    .cell {
+      background: var(--tg-theme-secondary-bg-color);
+      border: none;
+      border-radius: 16px;
+      font-size: min(12vw, 48px);
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s, background 0.2s;
+      aspect-ratio: 1;
+    }
+
+    .cell:active:not(.taken) {
+      transform: scale(0.92);
+    }
+
+    .cell.taken {
+      cursor: default;
+    }
+
+    .cell.x {
+      color: var(--tg-theme-button-color);
+    }
+
+    .cell.o {
+      color: #e85d4a;
+    }
+
+    .cell.win {
+      background: var(--tg-theme-button-color);
+      color: var(--tg-theme-button-text-color) !important;
+      animation: pop 0.35s ease;
+    }
+
+    .cell.pop-in {
+      animation: pop 0.25s ease;
+    }
+
+    @keyframes pop {
+      0% { transform: scale(0.7); }
+      50% { transform: scale(1.1); }
+      100% { transform: scale(1); }
+    }
+
+    .restart-btn {
+      margin-top: 28px;
+      padding: 14px 40px;
+      border: none;
+      border-radius: 12px;
+      background: var(--tg-theme-button-color);
+      color: var(--tg-theme-button-text-color);
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s, opacity 0.2s;
+    }
+
+    .restart-btn:active {
+      transform: scale(0.95);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="score-board">
+    <div>
+      <span class="score-x">X</span> <span id="score-x">0</span>
+    </div>
+    <div>
+      <span class="score-o">O</span> <span id="score-o">0</span>
+    </div>
+  </div>
+
+  <div class="status" id="status">Твой ход (X)</div>
+
+  <div class="board" id="board"></div>
+
+  <button class="restart-btn" id="restart">Заново</button>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const WIN_LINES = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6]
+    ];
+
+    let board = Array(9).fill(null);
+    let currentPlayer = 'X';
+    let gameOver = false;
+    let scores = { X: 0, O: 0 };
+
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const restartBtn = document.getElementById('restart');
+    const scoreXEl = document.getElementById('score-x');
+    const scoreOEl = document.getElementById('score-o');
+
+    function createBoard() {
+      boardEl.innerHTML = '';
+      for (let i = 0; i < 9; i++) {
+        const cell = document.createElement('button');
+        cell.className = 'cell';
+        cell.dataset.index = i;
+        cell.addEventListener('click', () => handleClick(i));
+        boardEl.appendChild(cell);
+      }
+    }
+
+    function handleClick(index) {
+      if (board[index] || gameOver || currentPlayer === 'O') return;
+
+      makeMove(index, 'X');
+
+      if (!gameOver) {
+        setTimeout(aiMove, 300);
+      }
+    }
+
+    function makeMove(index, player) {
+      board[index] = player;
+      const cell = boardEl.children[index];
+      cell.textContent = player;
+      cell.classList.add('taken', player.toLowerCase(), 'pop-in');
+
+      const winLine = checkWin(player);
+      if (winLine) {
+        gameOver = true;
+        winLine.forEach(i => boardEl.children[i].classList.add('win'));
+        statusEl.textContent = player === 'X' ? 'Ты победил!' : 'Бот победил!';
+        scores[player]++;
+        updateScores();
+        if (tg) tg.HapticFeedback.notificationOccurred(player === 'X' ? 'success' : 'error');
+        return;
+      }
+
+      if (board.every(c => c !== null)) {
+        gameOver = true;
+        statusEl.textContent = 'Ничья!';
+        if (tg) tg.HapticFeedback.notificationOccurred('warning');
+        return;
+      }
+
+      currentPlayer = player === 'X' ? 'O' : 'X';
+      statusEl.textContent = currentPlayer === 'X' ? 'Твой ход (X)' : 'Бот думает...';
+    }
+
+    function checkWin(player) {
+      for (const line of WIN_LINES) {
+        if (line.every(i => board[i] === player)) return line;
+      }
+      return null;
+    }
+
+    // --- AI (minimax) ---
+    function aiMove() {
+      if (gameOver) return;
+      const best = minimax(board, 'O');
+      makeMove(best.index, 'O');
+      if (tg) tg.HapticFeedback.impactOccurred('light');
+    }
+
+    function minimax(b, player) {
+      const empty = b.map((v, i) => v === null ? i : null).filter(v => v !== null);
+
+      if (checkWinFor(b, 'X')) return { score: -10 };
+      if (checkWinFor(b, 'O')) return { score: 10 };
+      if (empty.length === 0) return { score: 0 };
+
+      const moves = [];
+      for (const i of empty) {
+        const next = [...b];
+        next[i] = player;
+        const result = minimax(next, player === 'O' ? 'X' : 'O');
+        moves.push({ index: i, score: result.score });
+      }
+
+      if (player === 'O') {
+        return moves.reduce((best, m) => m.score > best.score ? m : best, { score: -Infinity });
+      } else {
+        return moves.reduce((best, m) => m.score < best.score ? m : best, { score: Infinity });
+      }
+    }
+
+    function checkWinFor(b, player) {
+      return WIN_LINES.some(line => line.every(i => b[i] === player));
+    }
+
+    function updateScores() {
+      scoreXEl.textContent = scores.X;
+      scoreOEl.textContent = scores.O;
+    }
+
+    function restart() {
+      board = Array(9).fill(null);
+      currentPlayer = 'X';
+      gameOver = false;
+      statusEl.textContent = 'Твой ход (X)';
+      createBoard();
+      if (tg) tg.HapticFeedback.impactOccurred('medium');
+    }
+
+    restartBtn.addEventListener('click', restart);
+
+    createBoard();
+  </script>
+</body>
+</html>
